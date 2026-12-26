@@ -1,10 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Iterable
+from .i18n import Message, diagnostic
 
+from collections import defaultdict
+from pathlib import Path
+import re
+from typing import Callable, Iterable
+
+from .localisation import load_names
 from .models import CountryTagRegistry, ProvinceLayerSource, ProvinceRecord
-from .parsers import CountryTagParser, ProvinceParser
+from .parsers import CountryTagParser, ProvinceDocument, building_limits, decode_text, strip_comment
+from .storage import checked_path, commit_changes, prepare_change
 
 
 class Hoi3Project:
@@ -12,180 +18,218 @@ class Hoi3Project:
         self.game_root: Path | None = None
         self.mod_root: Path | None = None
         self.mod_def_path: Path | None = None
+        self.classic_map_mod = False
         self.base_root: Path | None = None
         self.tfh_root: Path | None = None
         self.country_registry = CountryTagRegistry()
+        self.building_limits: dict[str, int] = {}
+        self.layer_limits: dict[str, dict[str, int]] = {}
         self.provinces: list[ProvinceRecord] = []
         self._province_by_relpath: dict[Path, ProvinceRecord] = {}
+        self.conflicts: dict[int, list[ProvinceRecord]] = {}
+        self.layer_problems: dict[tuple[Path, str], str] = {}
+        self.last_backup: Path | None = None
 
     def load_game_root(self, game_root: Path) -> None:
-        self.game_root = game_root
-        self.base_root = game_root
-        self.tfh_root = game_root / "tfh"
-        self.mod_root = None
-        self.mod_def_path = None
-        self.country_registry = CountryTagRegistry()
-        self.provinces = []
-        self._province_by_relpath = {}
-        self._load_country_registry()
-        self._load_province_layers(include_mod=False)
+        self.load(game_root)
 
     def load_mod(self, mod_def_path: Path) -> None:
         if self.game_root is None:
-            raise ValueError("Game root must be loaded before a mod can be opened.")
-        self.mod_def_path = mod_def_path
-        mod_data = self._parse_mod_definition(mod_def_path)
-        relative_mod_path = mod_data.get("path", "")
-        if not relative_mod_path:
-            raise ValueError("Mod definition does not contain a path entry.")
-        self.mod_root = self._resolve_mod_root(mod_def_path, relative_mod_path)
+            raise ValueError("Load a game folder first.")
+        self.load(self.game_root, mod_def_path)
 
-        self.country_registry = CountryTagRegistry()
-        self.provinces = []
-        self._province_by_relpath = {}
-        self._load_country_registry()
-        self._load_province_layers(include_mod=True)
+    def load(self, game_root: Path, mod_def_path: Path | None = None, *,
+             progress: Callable[[int, int], None] | None = None) -> None:
+        # A failed load must leave the previous project and its pending changes intact.
+        candidate = Hoi3Project()
+        candidate.game_root = candidate.base_root = game_root.resolve(strict=True)
+        if not (candidate.game_root / "history/provinces").is_dir():
+            raise ValueError("Select the HOI3 folder containing history/provinces.")
+        candidate.tfh_root = candidate.game_root / "tfh"
+        if mod_def_path is not None:
+            candidate.mod_def_path = mod_def_path.resolve(strict=True)
+            candidate.mod_root, candidate.classic_map_mod = candidate._read_mod_definition(candidate.mod_def_path)
+        candidate._load_layers(progress)
+        self.__dict__.update(candidate.__dict__)
+
+    @property
+    def writable(self) -> bool:
+        return self.mod_root is not None and not self.classic_map_mod
+
+    def _read_mod_definition(self, definition: Path) -> tuple[Path, bool]:
+        if definition.suffix.lower() != ".mod":
+            raise ValueError("Select a .mod definition.")
+        data = {}
+        extends, replaces = set(), set()
+        for raw in decode_text(definition.read_bytes())[0].splitlines():
+            line = strip_comment(raw)
+            if "=" not in line:
+                continue
+            key, value = map(str.strip, line.split("=", 1))
+            if key.lower() in {"replace_path", "dependencies", "archive"}:
+                raise ValueError(Message("Unsupported mod directive {}. Cannot determine effective files.", key))
+            if key.lower() == "path" and "path" in data:
+                raise ValueError("Multiple mod paths in definition.")
+            value = value.strip('"')
+            if key.lower() == "extend":
+                extends.add(value.casefold())
+            elif key.lower() == "replace":
+                replaces.add(value.casefold())
+            else:
+                data[key.lower()] = value
+
+        if replaces or extends:
+            # Pre-TFH map replacements have no path entry. Only the matching
+            # sibling folder in the base game's mod directory is unambiguous.
+            if (definition.parent != self.game_root / "mod" or "path" in data
+                    or replaces != {"map"} or "map" in extends
+                    or not {"common", "history", "localisation"} <= extends):
+                raise ValueError("Unsupported legacy mod layout.")
+            folder = checked_path(self.game_root, Path("mod") / definition.stem)
+            if not folder.is_dir():
+                raise ValueError("Unsupported legacy mod layout.")
+            return folder, True
+        if not data.get("path"):
+            raise ValueError("Missing mod path.")
+        return self._resolve_mod_root(definition, data["path"]), False
+
+    def _resolve_mod_root(self, mod_def_path: Path, relative_mod_path: str) -> Path:
+        raw = Path(relative_mod_path.replace("\\", "/"))
+        if not raw.parts or ".." in raw.parts or (raw.anchor and not raw.is_absolute()):
+            raise ValueError("Invalid mod path.")
+        allowed = [self.tfh_root / "mod", self.game_root / "mod"]
+        if raw.is_absolute():
+            options = [raw]
+        else:
+            options = [self.tfh_root / raw, self.game_root / raw, mod_def_path.parent / raw]
+        for path in dict.fromkeys(options):
+            if not path.is_dir() or path.resolve() != path:
+                continue
+            # External mods must be in a separate folder beside their own descriptor.
+            if path.is_relative_to(self.game_root):
+                if any(path.parent == folder for folder in allowed):
+                    return path
+            elif path.parent == mod_def_path.parent and not self.game_root.is_relative_to(path):
+                return path
+        raise ValueError("Unsafe or missing mod folder. Use a dedicated folder under tfh/mod or mod, "
+                         "or a separate external folder next to its .mod file.")
 
     def create_mod(self, mod_name: str) -> Path:
         if self.tfh_root is None:
             raise ValueError("Load a game folder first.")
-        safe_name = mod_name.strip()
-        if not safe_name:
-            raise ValueError("Mod name cannot be empty.")
-
-        mod_dir = self.tfh_root / "mod" / safe_name
-        mod_def = self.tfh_root / "mod" / f"{safe_name}.mod"
-        if mod_dir.exists() or mod_def.exists():
+        name = mod_name.strip()
+        if (not name or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+                or re.fullmatch(r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?", name)):
+            raise ValueError("Use a valid single folder name.")
+        folder = checked_path(self.tfh_root, Path("mod") / name)
+        definition = checked_path(self.tfh_root, Path("mod") / f"{name}.mod")
+        if folder.exists() or definition.exists():
             raise ValueError("A mod with that name already exists.")
+        folder.mkdir(parents=True)
+        (folder / "history/provinces").mkdir(parents=True)
+        (folder / "common").mkdir()
+        with definition.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(f'name = "{name}"\npath = "mod/{name}"\n')
+        return definition
 
-        (mod_dir / "history" / "provinces").mkdir(parents=True, exist_ok=True)
-        (mod_dir / "common").mkdir(parents=True, exist_ok=True)
-
-        mod_def.write_text(
-            f'name = "{safe_name}"\npath = "mod/{safe_name}"\n',
-            encoding="utf-8",
-            newline="\n",
-        )
-        return mod_def
+    def _load_layers(self, progress=None):
+        layers = [("base", self.base_root)]
+        if not self.classic_map_mod:
+            layers.append(("tfh", self.tfh_root))
+        if self.mod_root:
+            layers.append(("mod", self.mod_root))
+        if progress:
+            progress(0, 0)
+        names = load_names([root for _, root in layers])
+        files = {layer: sorted((root / "history/provinces").rglob("*.txt")) for layer, root in layers}
+        total = sum(len(paths) for paths in files.values())
+        done = 0
+        for layer, root in layers:
+            buildings = root / "common/buildings.txt"
+            if buildings.is_file():
+                self.building_limits = building_limits(buildings)
+            self.layer_limits[layer] = self.building_limits.copy()
+            countries = root / "common/countries.txt"
+            if countries.exists():
+                partial = CountryTagParser.parse_file(countries)
+                self.country_registry.source_chain.extend(partial.source_chain)
+                self.country_registry.tags.update(partial.tags)
+            directory = root / "history/provinces"
+            for path in files[layer]:
+                if progress and done % 128 == 0:
+                    progress(done, total)
+                done += 1
+                rel = path.relative_to(directory)
+                record = self._province_by_relpath.get(rel)
+                if record is None:
+                    match = re.match(r"^([0-9]+)(?=\s|-|$)", path.stem)
+                    number = int(match[1]) if match else None
+                    record = ProvinceRecord(path.stem, rel, numeric_id=number,
+                                            localised_names=names.get(number, {}))
+                    self._province_by_relpath[rel] = record
+                    self.provinces.append(record)
+                record.sources.append(ProvinceLayerSource(layer, path, layer != "mod" or not self.writable))
+                record.source_bytes = path.read_bytes()
+                doc = ProvinceDocument(record.source_bytes)
+                record.register_layer_data(layer, *doc.fields)
+                if doc.problem:
+                    self.layer_problems[rel, layer] = doc.problem
+                # Same relative path means a complete replacement, even for an empty file.
+                record.base_fields, record.extra_fields, record.scenario_blocks = doc.fields
+                record.exclusion_reason = doc.problem
+        active = defaultdict(list)
+        for record in self.provinces:
+            if record.numeric_id is None:
+                record.exclusion_reason = "Missing numeric province ID"
+            elif not (record.base_fields or record.extra_fields or record.scenario_blocks
+                      or record.exclusion_reason):
+                record.exclusion_reason = "Empty override"
+            else:
+                active[record.numeric_id].append(record)
+        self.conflicts = {key: items for key, items in active.items() if len(items) > 1}
+        for number, items in self.conflicts.items():
+            for record in items:
+                record.exclusion_reason = Message("ID conflict {} ({} files)", number, len(items))
+        for record in self.provinces:
+            if self.writable and not record.exclusion_reason:
+                record.write_target_path = self.mod_root / "history/provinces" / record.relative_path
+            record.mark_clean()
+        self.provinces.sort(key=lambda r: (r.numeric_id is None, r.numeric_id,
+                                           bool(r.exclusion_reason), str(r.relative_path).casefold()))
+        if progress:
+            progress(total, total)
 
     def save_province(self, province: ProvinceRecord) -> None:
-        target = province.effective_write_path
-        if target is None:
-            raise ValueError("No writable target path available for this province.")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        ProvinceParser.write_file(target, province.base_fields, province.extra_fields, province.scenario_blocks)
-        if not province.has_mod_override:
-            province.sources.append(ProvinceLayerSource(layer_name="mod", file_path=target, read_only=False))
-        province.register_layer_data("mod", province.base_fields, province.extra_fields, province.scenario_blocks)
-        province.mark_clean()
+        self.save_provinces([province])
 
     def save_all(self) -> None:
-        for province in self.provinces:
-            if province.is_dirty:
-                self.save_province(province)
+        self.save_provinces(self.provinces)
+
+    def save_provinces(self, records: Iterable[ProvinceRecord]) -> None:
+        if not self.mod_def_path or not self.mod_root:
+            raise ValueError("Open a mod before saving.")
+        if not self.writable:
+            raise ValueError("Legacy map mods are read only.")
+        if self._read_mod_definition(self.mod_def_path) != (self.mod_root, False):
+            raise ValueError("Mod path changed. Reload before saving.")
+        changes = []
+        for record in records:
+            if self._province_by_relpath.get(record.relative_path) is not record:
+                raise ValueError("This province belongs to a different project.")
+            if not record.is_dirty:
+                continue
+            try:
+                changes.append(prepare_change(self.mod_root, record, self.country_registry, self.building_limits))
+            except (OSError, ValueError) as exc:
+                raise ValueError(Message("{} — {}", record.relative_path, diagnostic(exc))) from exc
+        self.last_backup = commit_changes(self.mod_root, changes)
+        for change in changes:
+            record = change.record
+            if not record.has_mod_override:
+                record.sources.append(ProvinceLayerSource("mod", change.target, False))
+            record.source_bytes = change.content
+            record.register_layer_data("mod", record.base_fields, record.extra_fields, record.scenario_blocks)
+            record.mark_clean()
 
     def visible_provinces(self) -> Iterable[ProvinceRecord]:
         return self.provinces
-
-    def _load_country_registry(self) -> None:
-        chain: list[Path] = []
-        if self.base_root:
-            chain.append(self.base_root / "common" / "countries.txt")
-        if self.tfh_root:
-            chain.append(self.tfh_root / "common" / "countries.txt")
-        if self.mod_root:
-            chain.append(self.mod_root / "common" / "countries.txt")
-
-        merged = CountryTagRegistry()
-        for path in chain:
-            if path.exists():
-                partial = CountryTagParser.parse_file(path)
-                merged.source_chain.extend(partial.source_chain)
-                merged.tags.update(partial.tags)
-        self.country_registry = merged
-
-    def _load_province_layers(self, include_mod: bool) -> None:
-        layers: list[tuple[str, Path, bool]] = []
-        if self.base_root:
-            layers.append(("base", self.base_root / "history" / "provinces", True))
-        if self.tfh_root:
-            layers.append(("tfh", self.tfh_root / "history" / "provinces", True))
-        if include_mod and self.mod_root:
-            layers.append(("mod", self.mod_root / "history" / "provinces", False))
-
-        for layer_name, provinces_root, read_only in layers:
-            if not provinces_root.exists():
-                continue
-            for path in sorted(provinces_root.rglob("*.txt")):
-                rel = path.relative_to(provinces_root)
-                record = self._province_by_relpath.get(rel)
-                if record is None:
-                    record = ProvinceRecord(province_id=path.stem, relative_path=rel)
-                    self._province_by_relpath[rel] = record
-                    self.provinces.append(record)
-                record.sources.append(ProvinceLayerSource(layer_name=layer_name, file_path=path, read_only=read_only))
-                base_fields, extra_fields, scenario_blocks = ProvinceParser.parse_file(path)
-                record.register_layer_data(layer_name, base_fields, extra_fields, scenario_blocks)
-                record.base_fields.update(base_fields)
-                record.extra_fields.update(extra_fields)
-                record.scenario_blocks.update(scenario_blocks)
-
-        if include_mod and self.mod_root:
-            mod_province_root = self.mod_root / "history" / "provinces"
-            for record in self.provinces:
-                record.write_target_path = mod_province_root / record.relative_path
-        else:
-            for record in self.provinces:
-                record.write_target_path = None
-
-        for record in self.provinces:
-            record.mark_clean()
-
-        self.provinces.sort(key=lambda r: (self._safe_int(r.province_id), r.province_id.lower(), str(r.relative_path).lower()))
-
-    def _resolve_mod_root(self, mod_def_path: Path, relative_mod_path: str) -> Path:
-        raw = Path(relative_mod_path.replace("\\", "/"))
-        candidates: list[Path] = []
-        if raw.is_absolute():
-            candidates.append(raw)
-        else:
-            if self.tfh_root is not None:
-                candidates.append((self.tfh_root / raw).resolve())
-                if raw.parts and raw.parts[0].lower() == "tfh" and self.game_root is not None:
-                    candidates.append((self.game_root / raw).resolve())
-            if self.game_root is not None:
-                candidates.append((self.game_root / raw).resolve())
-            candidates.append((mod_def_path.parent.parent / raw.name).resolve())
-            candidates.append((mod_def_path.parent / raw.name).resolve())
-
-        normalized: list[Path] = []
-        seen = set()
-        for candidate in candidates:
-            candidate = candidate.resolve()
-            if candidate not in seen:
-                normalized.append(candidate)
-                seen.add(candidate)
-
-        for candidate in normalized:
-            if candidate.exists():
-                return candidate
-        return normalized[0]
-
-    @staticmethod
-    def _safe_int(text: str) -> int:
-        try:
-            return int(text)
-        except ValueError:
-            return 10**12
-
-    @staticmethod
-    def _parse_mod_definition(path: Path) -> dict[str, str]:
-        data: dict[str, str] = {}
-        with path.open("r", encoding="utf-8", errors="ignore") as f:
-            for raw_line in f:
-                line = ProvinceParser.strip_inline_comment(raw_line)
-                if not line or "=" not in line:
-                    continue
-                key, value = map(str.strip, line.split("=", 1))
-                data[key] = value.strip().strip('"')
-        return data

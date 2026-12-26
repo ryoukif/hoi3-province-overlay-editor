@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+from .i18n import Message, UiText
+
 from collections import OrderedDict
+from copy import deepcopy
+
+from PyQt6.QtCore import QSignalBlocker
+from .parsers import canonical, KNOWN_KEYS
+from .validators import coerce_display_value, scenario_date, validate_field
 
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
@@ -9,23 +16,58 @@ from PyQt6.QtWidgets import (
 )
 
 
+def fit_dialog(dialog, width, height):
+    parent = dialog.parentWidget()
+    if parent is not None:
+        width = min(width, max(440, parent.width() - 32))
+        height = min(height, max(260, parent.height() - 48))
+    dialog.resize(width, height)
+
+
+def _display(value):
+    return ", ".join(value) if isinstance(value, list) else str(value)
+
+
+def _entries(table, extras=False):
+    data = OrderedDict()
+    for row in range(table.rowCount()):
+        raw_key = table.item(row, 0).text().strip()
+        text = table.item(row, 1).text().strip()
+        if not raw_key and not text:
+            continue
+        key = canonical(raw_key)
+        if not key or not text:
+            raise ValueError(Message("Row {} needs a name and a value.", row + 1))
+        if extras and key in KNOWN_KEYS:
+            raise ValueError(Message("Edit {} in the main table.", key))
+        if key in data:
+            raise ValueError(Message("Duplicate field {}. Enter multiple core tags separated by commas.", key))
+        value = coerce_display_value(key, text)
+        valid, reason = validate_field(key, value)
+        if not valid:
+            raise ValueError(Message("{} — {}", key, reason))
+        data[key] = value
+    return data
+
+
 class KeyValueDialog(QDialog):
     def __init__(self, title: str, data: OrderedDict | None = None, parent=None):
         super().__init__(parent)
+        self.ui = getattr(parent, 'ui', UiText())
         self.setWindowTitle(title)
-        self.resize(760, 520)
+        fit_dialog(self, 760, 520)
 
         self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Key", "Value"])
+        self.table.setHorizontalHeaderLabels([self.ui("Key"), self.ui("Value")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
 
-        btn_add = QPushButton("Add")
-        btn_remove = QPushButton("Remove Selected")
-        btn_ok = QPushButton("OK")
-        btn_cancel = QPushButton("Cancel")
-        btn_add.clicked.connect(self.add_row)
+        btn_add = QPushButton(self.ui("Add"))
+        btn_remove = QPushButton(self.ui("Remove Selected"))
+        btn_ok = QPushButton(self.ui("OK"))
+        btn_cancel = QPushButton(self.ui("Cancel"))
+        btn_add.clicked.connect(lambda: self.add_row())
         btn_remove.clicked.connect(self.remove_selected_rows)
         btn_ok.clicked.connect(self.accept)
         btn_cancel.clicked.connect(self.reject)
@@ -42,7 +84,7 @@ class KeyValueDialog(QDialog):
 
         if data:
             for key, value in data.items():
-                self.add_row(str(key), str(value))
+                self.add_row(str(key), _display(value))
 
     def add_row(self, key: str = "", value: str = ""):
         row = self.table.rowCount()
@@ -55,41 +97,42 @@ class KeyValueDialog(QDialog):
         for row in rows:
             self.table.removeRow(row)
 
-    def get_data(self) -> OrderedDict[str, str]:
-        data: OrderedDict[str, str] = OrderedDict()
-        for row in range(self.table.rowCount()):
-            key_item = self.table.item(row, 0)
-            val_item = self.table.item(row, 1)
-            key = key_item.text().strip() if key_item else ""
-            val = val_item.text().strip() if val_item else ""
-            if key:
-                data[key] = val
-        return data
+    def accept(self):
+        try:
+            self.get_data()
+        except ValueError as exc:
+            QMessageBox.warning(self, self.ui("Invalid field"), self.ui(exc))
+            return
+        super().accept()
+
+    def get_data(self):
+        return _entries(self.table, extras=True)
 
 
 class ScenarioDialog(QDialog):
     def __init__(self, scenario_data: OrderedDict | None = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Scenario Blocks")
-        self.resize(960, 560)
-        self.data = OrderedDict((k, OrderedDict(v)) for k, v in (scenario_data or OrderedDict()).items())
+        self.ui = getattr(parent, 'ui', UiText())
+        self.setWindowTitle(self.ui("Scenario Blocks"))
+        fit_dialog(self, 960, 560)
+        self.data = deepcopy(scenario_data or OrderedDict())
 
         self.block_list = QListWidget()
         self.block_list.currentItemChanged.connect(self.on_block_changed)
 
         self.fields_table = QTableWidget(0, 2)
-        self.fields_table.setHorizontalHeaderLabels(["Key", "Value"])
+        self.fields_table.setHorizontalHeaderLabels([self.ui("Key"), self.ui("Value")])
         self.fields_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.fields_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.fields_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
 
-        btn_add_block = QPushButton("Add Block")
-        btn_rename_block = QPushButton("Rename Block")
-        btn_remove_block = QPushButton("Remove Block")
-        btn_add_field = QPushButton("Add Field")
-        btn_remove_field = QPushButton("Remove Selected")
-        btn_ok = QPushButton("OK")
-        btn_cancel = QPushButton("Cancel")
+        btn_add_block = QPushButton(self.ui("Add Block"))
+        btn_rename_block = QPushButton(self.ui("Rename Block"))
+        btn_remove_block = QPushButton(self.ui("Remove Block"))
+        btn_add_field = QPushButton(self.ui("Add Field"))
+        btn_remove_field = QPushButton(self.ui("Remove Selected"))
+        btn_ok = QPushButton(self.ui("OK"))
+        btn_cancel = QPushButton(self.ui("Cancel"))
 
         btn_add_block.clicked.connect(self.add_block)
         btn_rename_block.clicked.connect(self.rename_block)
@@ -100,14 +143,14 @@ class ScenarioDialog(QDialog):
         btn_cancel.clicked.connect(self.reject)
 
         left = QVBoxLayout()
-        left.addWidget(QLabel("Scenario Dates"))
+        left.addWidget(QLabel(self.ui("Scenario Dates")))
         left.addWidget(self.block_list)
         left.addWidget(btn_add_block)
         left.addWidget(btn_rename_block)
         left.addWidget(btn_remove_block)
 
         right = QVBoxLayout()
-        right.addWidget(QLabel("Entries"))
+        right.addWidget(QLabel(self.ui("Entries")))
         right.addWidget(self.fields_table)
         tools = QHBoxLayout()
         tools.addWidget(btn_add_field)
@@ -135,19 +178,26 @@ class ScenarioDialog(QDialog):
         item = self.block_list.currentItem()
         return item.text() if item else None
 
-    def save_current_block(self):
-        name = self.current_block()
-        if not name:
-            return
-        block = OrderedDict()
-        for row in range(self.fields_table.rowCount()):
-            k_item = self.fields_table.item(row, 0)
-            v_item = self.fields_table.item(row, 1)
-            key = k_item.text().strip() if k_item else ""
-            val = v_item.text().strip() if v_item else ""
-            if key:
-                block[key] = val
-        self.data[name] = block
+    def save_current_block(self, name=None):
+        name = name or self.current_block()
+        if name is None or name not in self.data:
+            return True
+        try:
+            self.data[name] = _entries(self.fields_table)
+            return True
+        except ValueError as exc:
+            QMessageBox.warning(self, self.ui("Invalid scenario"), self.ui(exc))
+            return False
+
+    def _valid_date(self, name, previous=None):
+        try:
+            day = scenario_date(name)
+            if any(scenario_date(d) == day for d in self.data if d != previous):
+                raise ValueError("This date already exists.")
+            return True
+        except ValueError as exc:
+            QMessageBox.warning(self, self.ui("Invalid scenario date"), self.ui(exc))
+            return False
 
     def load_block(self, name: str):
         self.fields_table.setRowCount(0)
@@ -155,25 +205,25 @@ class ScenarioDialog(QDialog):
             row = self.fields_table.rowCount()
             self.fields_table.insertRow(row)
             self.fields_table.setItem(row, 0, QTableWidgetItem(str(key)))
-            self.fields_table.setItem(row, 1, QTableWidgetItem(str(value)))
+            self.fields_table.setItem(row, 1, QTableWidgetItem(_display(value)))
 
     def on_block_changed(self, current: QListWidgetItem | None, previous: QListWidgetItem | None):
-        if previous is not None:
-            self.save_current_block()
+        if previous is not None and not self.save_current_block(previous.text()):
+            with QSignalBlocker(self.block_list):
+                self.block_list.setCurrentItem(previous)
+            return
         if current is not None:
             self.load_block(current.text())
         else:
             self.fields_table.setRowCount(0)
 
     def add_block(self):
-        name, ok = QInputDialog.getText(self, "New Scenario Block", "Date (e.g. 1940.1.1):")
+        name, ok = QInputDialog.getText(self, self.ui("New Scenario Block"), self.ui("Date (e.g. 1940.1.1):"))
         name = name.strip()
         if not ok or not name:
             return
-        if name in self.data:
-            QMessageBox.warning(self, "Exists", "Scenario block already exists.")
+        if not self._valid_date(name) or not self.save_current_block():
             return
-        self.save_current_block()
         self.data[name] = OrderedDict()
         self.block_list.addItem(name)
         self.block_list.setCurrentRow(self.block_list.count() - 1)
@@ -182,14 +232,12 @@ class ScenarioDialog(QDialog):
         old_name = self.current_block()
         if not old_name:
             return
-        new_name, ok = QInputDialog.getText(self, "Rename Scenario Block", "New date:", text=old_name)
+        new_name, ok = QInputDialog.getText(self, self.ui("Rename Scenario Block"), self.ui("New date:"), text=old_name)
         new_name = new_name.strip()
         if not ok or not new_name:
             return
-        if new_name != old_name and new_name in self.data:
-            QMessageBox.warning(self, "Exists", "Scenario block already exists.")
+        if not self._valid_date(new_name, old_name) or not self.save_current_block():
             return
-        self.save_current_block()
         new_data = OrderedDict()
         for key, value in self.data.items():
             new_data[new_name if key == old_name else key] = value
@@ -202,16 +250,18 @@ class ScenarioDialog(QDialog):
         if row < 0:
             return
         name = self.block_list.item(row).text()
-        if QMessageBox.question(self, "Remove Block", f"Scenario block '{name}' entfernen?") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, self.ui("Remove Block"), self.ui("Remove the scenario for {}?", name)) != QMessageBox.StandardButton.Yes:
             return
         self.data.pop(name, None)
-        self.block_list.takeItem(row)
-        if self.block_list.count():
+        with QSignalBlocker(self.block_list):
+            self.block_list.takeItem(row)
             self.block_list.setCurrentRow(min(row, self.block_list.count() - 1))
-        else:
-            self.fields_table.setRowCount(0)
+        self.load_block(self.current_block())
 
     def add_field(self):
+        if not self.current_block():
+            QMessageBox.information(self, self.ui("No date"), self.ui("Add a scenario date first."))
+            return
         row = self.fields_table.rowCount()
         self.fields_table.insertRow(row)
         self.fields_table.setItem(row, 0, QTableWidgetItem(""))
@@ -223,8 +273,8 @@ class ScenarioDialog(QDialog):
             self.fields_table.removeRow(row)
 
     def accept_dialog(self):
-        self.save_current_block()
-        self.accept()
+        if self.save_current_block():
+            self.accept()
 
     def get_data(self) -> OrderedDict:
         return self.data

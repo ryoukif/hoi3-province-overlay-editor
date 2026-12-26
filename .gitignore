@@ -1,2 +1,26 @@
 __pycache__/
 *.py[cod]
+.venv/
+.pytest_cache/
+.coverage
+build/
+dist/
+*.egg-info/
+
+# Local game data, saves, editor backups and generated reports
+*.hoi3
+*.bak
+.province-editor-backups/
+**/map/*.bmp
+**/map/definition.csv
+**/map/default.map
+/history/provinces/
+/tfh/
+/mod/
+hoi3_*.csv
+*.log
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example

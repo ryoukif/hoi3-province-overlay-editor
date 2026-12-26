@@ -17,6 +17,10 @@ class ProvinceLayerSource:
 class ProvinceRecord:
     province_id: str
     relative_path: Path
+    numeric_id: int | None = None
+    localised_names: dict[str, str] = field(default_factory=dict)
+    exclusion_reason: str = ""
+    source_bytes: bytes = field(default=b"", repr=False)
     sources: list[ProvinceLayerSource] = field(default_factory=list)
     base_fields: OrderedDict[str, object] = field(default_factory=OrderedDict)
     extra_fields: OrderedDict[str, object] = field(default_factory=OrderedDict)
@@ -33,13 +37,17 @@ class ProvinceRecord:
     _clean_extra_fields: OrderedDict[str, object] = field(default_factory=OrderedDict, repr=False)
     _clean_scenario_blocks: OrderedDict[str, OrderedDict[str, object]] = field(default_factory=OrderedDict, repr=False)
 
+    def display_name(self, language: str = "english") -> str:
+        fallback = self.province_id.partition(" - ")[2] or self.province_id
+        return self.localised_names.get(language) or self.localised_names.get("english") or fallback
+
     @property
     def effective_write_path(self) -> Optional[Path]:
         return self.write_target_path
 
     @property
     def has_mod_override(self) -> bool:
-        return any(src.layer_name == "mod" and not src.read_only for src in self.sources)
+        return any(src.layer_name == "mod" for src in self.sources)
 
     @property
     def is_dirty(self) -> bool:
@@ -107,7 +115,7 @@ class ProvinceRecord:
                 keys = ", ".join(entries.keys())
                 parts.append(f"{date} ({keys})")
             else:
-                parts.append(f"{date} (leer)")
+                parts.append(f"{date} (empty)")
         return " | ".join(parts)
 
     def source_summary(self) -> str:
