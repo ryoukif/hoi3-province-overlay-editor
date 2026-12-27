@@ -1,9 +1,9 @@
 """Modeless map sharing the table's selection, preview and edit history."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QItemSelectionModel, Qt
-from PyQt6.QtWidgets import (
-    QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QToolBar, QToolButton, QVBoxLayout, QWidget,
+from .qt import (
+    QComboBox, QDialog, QGridLayout, QHBoxLayout, QItemSelectionModel, QLabel, QScrollArea,
+    QToolBar, QToolButton, QVBoxLayout, QWidget, Qt,
 )
 
 from .details import ElidedLabel

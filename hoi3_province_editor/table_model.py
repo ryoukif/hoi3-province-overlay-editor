@@ -4,8 +4,10 @@ from __future__ import annotations
 from copy import deepcopy
 from math import isfinite
 
-from PyQt6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QUndoCommand, QUndoStack
+from .qt import (
+    QAbstractTableModel, QColor, QModelIndex, QSortFilterProxyModel, QUndoCommand, QUndoStack, Qt,
+    Signal,
+)
 
 from .i18n import UiText
 from .localisation import DEFAULT_LANGUAGE, searchable
@@ -62,7 +64,7 @@ class ProvinceEdits(QUndoCommand):
 
 
 class ProvinceTableModel(QAbstractTableModel):
-    recordsChanged = pyqtSignal()
+    recordsChanged = Signal()
     COLUMN_DEFS = [
         ("ID / Province", "province_id", "Province ID and localised name"),
         ("Own", "owner", "owner = owner tag"),

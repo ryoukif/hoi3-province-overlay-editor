@@ -1,10 +1,18 @@
 # HOI3 Province Overlay Editor
 
-A PyQt6 desktop editor for Hearts of Iron III province history. The interface and province names default to English. **Interface language** switches the editor between English and German. **Names** changes province names independently. Both settings are remembered. Search matches IDs, filenames, relative paths, tags and localised names, including searches without accents.
+A Qt 6 desktop editor for Hearts of Iron III province history. The interface and province names default to English. **Interface language** switches the editor between English and German. **Names** changes province names independently. Both settings are remembered. Search matches IDs, filenames, relative paths, tags and localised names, including searches without accents.
 
 [Run the editor](#run) · [Province map](#province-map) · [Known differences](#known-differences) · [Verification](#verification)
 
 ## Run
+
+### Windows x64
+
+Download the **windows-x64.zip** file from the [latest release](https://github.com/ryoukif/hoi3-province-overlay-editor/releases/latest). Extract the entire folder outside the game and run **HOI3ProvinceEditor.exe**. Keep the `_internal` folder next to the executable. No Python installation is required. The Qt source archive is for developers and is optional. The executable is unsigned. To check the download, compare the result of `Get-FileHash .\HOI3-Province-Overlay-Editor-*-windows-x64.zip` with the matching entry in `SHA256SUMS.txt`.
+
+By default the editor remembers settings for the current Windows user. Launch `HOI3ProvinceEditor.exe --portable` from a writable folder to keep settings in `editor.ini` beside the executable instead. This file may contain local game and mod paths.
+
+### From source
 
 Use Python 3.10 or later. From the repository directory, run the following commands.
 
@@ -12,6 +20,8 @@ Use Python 3.10 or later. From the repository directory, run the following comma
 python -m pip install -r requirements.txt
 python run_editor.py
 ```
+
+### First project
 
 1. **Load Game** opens the installation containing `history/provinces` and `common/countries.txt`. TFH is loaded automatically when present. This view is read-only.
 2. **Load Mod** opens a directory-based `.mod` definition. **New Mod** creates a folder under `tfh/mod` and activates it. Check the displayed destination before editing.
@@ -98,6 +108,20 @@ The unit and Qt tests use temporary fixtures. The reference checker verifies tha
 For `check_reference.py`, add `--save PATH` once per uncompressed start save. The checker applies province history through the save date and compares 20 fields, including country tags, cores, building levels and maximum resource production. Use `--mod PATH` to select a mod definition, `--details` for conflicting paths and field differences, and `--strict` to fail on missing or differing active save records or unselectable active IDs in a map check. Diplomacy, events and unit movement are outside the file comparison.
 
 For the local TFH fixture, `python tools/check_scenario_writes.py GAME SAVE [SAVE ...]` tests edits to Berlin, Antwerpen and Bata in a temporary external mod, restores their original content through the editor, and compares the reloaded files with existing scenario start saves.
+
+## Build for Windows
+
+Use a clean x64 Python 3.14 environment. The Windows build uses PySide6 Essentials. The source installation above uses PyQt6. Keep these environments separate.
+
+~~~powershell
+python -m venv build\win-env
+$python = ".\build\win-env\Scripts\python.exe"
+& $python -m pip install --only-binary=:all: -r tools\requirements-windows.txt
+& $python -m unittest discover
+& $python tools\build_windows.py
+~~~
+
+The build script verifies the Qt source downloads against pinned SHA-256 digests and caches them under `build`. It writes the application ZIP, matching Qt sources and checksums to `dist`. Distribute all three files together. The Qt libraries can be replaced individually. See `licenses/Third-Party.txt` inside the application ZIP for notices.
 
 ## Project documentation
 

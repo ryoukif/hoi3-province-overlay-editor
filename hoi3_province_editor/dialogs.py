@@ -5,15 +5,14 @@ from .i18n import Message, UiText
 from collections import OrderedDict
 from copy import deepcopy
 
-from PyQt6.QtCore import QSignalBlocker
+from .qt import (
+    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget,
+    QListWidgetItem, QMessageBox, QPushButton, QSignalBlocker, QTableWidget, QTableWidgetItem,
+    QVBoxLayout,
+)
 from .parsers import canonical, KNOWN_KEYS
 from .validators import coerce_display_value, scenario_date, validate_field
 
-from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
-    QHeaderView, QTableWidgetItem, QListWidget, QListWidgetItem, QLabel,
-    QInputDialog, QMessageBox, QAbstractItemView
-)
 
 
 def fit_dialog(dialog, width, height):

@@ -21,6 +21,7 @@ hoi3_*.csv
 *.log
 
 # Local settings and credentials
+/editor.ini
 .env
 .env.*
 !.env.example

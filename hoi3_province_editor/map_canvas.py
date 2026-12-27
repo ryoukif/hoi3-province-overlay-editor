@@ -5,9 +5,9 @@ from collections import Counter
 import math
 
 import numpy as np
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QPainter, QPen
-from PyQt6.QtWidgets import QApplication, QWidget
+from .qt import (
+    QApplication, QColor, QImage, QPainter, QPen, QPointF, QRectF, QWidget, Qt, Signal,
+)
 
 
 PALETTE = {
@@ -22,9 +22,9 @@ _TABLE = [c.rgb() for c in _COLOURS] + [c.darker(148).rgb() for c in _COLOURS]
 
 
 class MapCanvas(QWidget):
-    picked = pyqtSignal(int, bool)
-    hovered = pyqtSignal(int)
-    zoomed = pyqtSignal(str)
+    picked = Signal(int, bool)
+    hovered = Signal(int)
+    zoomed = Signal(str)
 
     def __init__(self, data):
         super().__init__()

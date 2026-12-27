@@ -12,9 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QSettings, Qt
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from hoi3_province_editor.qt import QApplication, QMessageBox, QSettings, QTest, Qt
 
 from hoi3_province_editor.bulk_dialog import BulkDialog
 from hoi3_province_editor.main_window import ProvinceEditorMainWindow
@@ -121,8 +119,7 @@ def main():
         mod.mkdir()
         mod.with_suffix(".mod").write_text(f'path="{mod.as_posix()}"\n', encoding="utf-8")
         settings = QSettings(str(base / "check.ini"), QSettings.Format.IniFormat)
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=settings):
-            window = ProvinceEditorMainWindow()
+        window = ProvinceEditorMainWindow(settings=settings)
         window.show()
         app.processEvents()
         with patch.object(QMessageBox, "warning") as warn, patch.object(QMessageBox, "critical") as error:

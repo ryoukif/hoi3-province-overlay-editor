@@ -8,8 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QSettings, Qt
-from PyQt6.QtWidgets import QApplication
+from hoi3_province_editor.qt import QApplication, QSettings, Qt
 
 from hoi3_province_editor.comparison import by_owner, compare, reference_index, totals
 from hoi3_province_editor.comparison_dialog import ComparisonDialog
@@ -146,8 +145,7 @@ class ComparisonTests(Fixture, unittest.TestCase):
     def test_export_button_cancel_failure_and_success(self):
         self.app = QApplication.instance() or QApplication([])
         settings = QSettings(str(self.root / "export.ini"), QSettings.Format.IniFormat)
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=settings):
-            w = ProvinceEditorMainWindow()
+        w = ProvinceEditorMainWindow(settings=settings)
         self.addCleanup(w.hide)
         w._open(self.root, self.definition)
         dialog = ComparisonDialog(w.model, w._visible_records(), [], w)
@@ -172,8 +170,7 @@ class ComparisonTests(Fixture, unittest.TestCase):
         self.app = QApplication.instance() or QApplication([])
         settings = QSettings(str(self.root / "report.ini"), QSettings.Format.IniFormat)
         write(self.root / self.hist / "3.txt", b"owner=AAA energy=2.5")
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=settings):
-            w = ProvinceEditorMainWindow()
+        w = ProvinceEditorMainWindow(settings=settings)
         self.addCleanup(w.hide)
         w._open(self.root, self.definition)
         w.txt_filter_owner.setText("AAA")

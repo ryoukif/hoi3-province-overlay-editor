@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QPoint, QSettings, Qt
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from hoi3_province_editor.qt import (
+    QApplication, QInputDialog, QMessageBox, QPoint, QSettings, QTest, Qt,
+)
 
 from hoi3_province_editor.dialogs import KeyValueDialog, ScenarioDialog
 from hoi3_province_editor.main_window import ProvinceEditorMainWindow
@@ -65,8 +65,7 @@ class WindowTests(Fixture, QtTest):
     def setUp(self):
         super().setUp()
         settings = QSettings(str(self.root / "qa.ini"), QSettings.Format.IniFormat)
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=settings):
-            self.w = ProvinceEditorMainWindow()
+        self.w = ProvinceEditorMainWindow(settings=settings)
         self.w.load_game_folder(self.root)
         self.addCleanup(self.w.hide)
 
@@ -127,8 +126,7 @@ class WindowTests(Fixture, QtTest):
             self.assertIn("Ungültiges Szenariodatum", warn.call_args.args[2])
         extras = KeyValueDialog("", parent=w)
         self.assertEqual(extras.table.horizontalHeaderItem(0).text(), "Schlüssel")
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=w.settings):
-            other = ProvinceEditorMainWindow()
+        other = ProvinceEditorMainWindow(settings=w.settings)
         self.assertEqual(other.ui.language, "german")
         self.assertEqual(other.language.currentData(), "english")
         self.assertEqual(other.btn_game.text(), "Spiel laden")

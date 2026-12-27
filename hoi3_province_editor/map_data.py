@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 import numpy as np
-from PyQt6.QtGui import QImage
+from .qt import QImage
 
 from .i18n import Message
 from .models import ProvinceRecord
@@ -121,7 +121,8 @@ class ProvinceMap:
         if image.isNull():
             raise ValueError(Message("Cannot read province bitmap {}", bitmap))
         ptr = image.constBits()
-        ptr.setsize(image.sizeInBytes())
+        if hasattr(ptr, "setsize"):  # PySide returns an already sized memoryview.
+            ptr.setsize(image.sizeInBytes())
         rgb = np.frombuffer(ptr, np.uint32).reshape(image.height(), image.width())
         # HOI3 stores north at the bottom of the decoded bitmap.
         ids = lookup[rgb[::-1] & 0xFFFFFF]

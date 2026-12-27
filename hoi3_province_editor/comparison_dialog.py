@@ -5,11 +5,10 @@ from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
-from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
-    QLabel, QMessageBox, QPushButton, QTabBar, QTableView, QVBoxLayout,
+from .qt import (
+    QAbstractItemView, QAbstractTableModel, QColor, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+    QHeaderView, QLabel, QMessageBox, QModelIndex, QPushButton, QTabBar, QTableView, QVBoxLayout,
+    Qt,
 )
 
 from .bulk import number_text

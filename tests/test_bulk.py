@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QItemSelectionModel, QSettings, Qt
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from hoi3_province_editor.qt import (
+    QApplication, QItemSelectionModel, QMessageBox, QSettings, QTest, Qt,
+)
 
 from hoi3_province_editor.bulk import plan_bulk
 from hoi3_province_editor.bulk_dialog import BulkDialog
@@ -35,8 +35,7 @@ class BulkTests(Fixture, unittest.TestCase):
         write(self.root / self.hist / "dup/8.txt", b"owner=AAA energy=19")
         write(self.root / "common/buildings.txt", b"industry = { max_level = 10 }")
         settings = QSettings(str(self.root / "batch.ini"), QSettings.Format.IniFormat)
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=settings):
-            self.w = ProvinceEditorMainWindow()
+        self.w = ProvinceEditorMainWindow(settings=settings)
         self.w._open(self.root, self.definition)
         self.w.show()
         self.app.processEvents()

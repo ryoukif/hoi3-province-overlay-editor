@@ -3,12 +3,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import (
-    QAbstractItemView, QHeaderView, QLabel, QListWidget, QSizePolicy,
-    QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+from .qt import (
+    QAbstractItemView, QColor, QHeaderView, QLabel, QListWidget, QPainter, QSizePolicy, QTabWidget,
+    QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    Qt,
 )
 
 from .i18n import UiText

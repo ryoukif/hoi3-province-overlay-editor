@@ -3,11 +3,9 @@ from __future__ import annotations
 
 from collections import Counter
 
-from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QGridLayout, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QPushButton, QSpinBox, QTableView, QVBoxLayout,
+from .qt import (
+    QAbstractItemView, QAbstractTableModel, QColor, QComboBox, QDialog, QGridLayout, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QModelIndex, QPushButton, QSpinBox, QTableView, QVBoxLayout, Qt,
 )
 
 from .bulk import integer_field, number_text, plan_bulk

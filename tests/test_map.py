@@ -6,10 +6,9 @@ from io import StringIO
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QSettings, Qt, QPoint, QPointF
-from PyQt6.QtGui import QImage
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from hoi3_province_editor.qt import (
+    QApplication, QImage, QMessageBox, QPoint, QPointF, QSettings, QTest, Qt,
+)
 
 from hoi3_province_editor.bulk_dialog import BulkDialog
 from hoi3_province_editor.main_window import ProvinceEditorMainWindow, LoadCancelled
@@ -51,8 +50,7 @@ class MapTests(Fixture, unittest.TestCase):
 
     def window(self):
         settings = QSettings(str(self.root / "map.ini"), QSettings.Format.IniFormat)
-        with patch("hoi3_province_editor.main_window.QSettings", return_value=settings):
-            w = ProvinceEditorMainWindow()
+        w = ProvinceEditorMainWindow(settings=settings)
         w._open(self.root, self.definition)
         w.show()
         self.addCleanup(w.hide)

@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QItemSelectionModel, QLibraryInfo, Qt, QSettings, QTranslator
-from PyQt6.QtGui import QAction, QActionGroup
-from PyQt6.QtWidgets import (
-    QMainWindow, QComboBox, QWidget, QVBoxLayout, QHBoxLayout, QToolBar, QLabel, QSplitter, QToolButton,
-    QLineEdit, QFileDialog, QMessageBox, QProgressDialog, QApplication,
-    QAbstractItemView, QDialog, QTextEdit, QInputDialog
+from .qt import (
+    QAbstractItemView, QAction, QActionGroup, QApplication, QComboBox, QDialog, QFileDialog,
+    QHBoxLayout, QInputDialog, QItemSelectionModel, QLabel, QLibraryInfo, QLineEdit, QMainWindow,
+    QMessageBox, QProgressDialog, QSettings, QSplitter, QTextEdit, QToolBar, QToolButton,
+    QTranslator, QVBoxLayout, QWidget, Qt,
 )
 
 from .bulk_dialog import BulkDialog
@@ -41,9 +40,11 @@ class ProvinceEditorMainWindow(QMainWindow):
     NARROW_KEYS = {"owner", "controller", "points", "industry", "infra", "anti_air", "air_base", "naval_base", "land_fort", "coastal_fort"}
     MEDIUM_KEYS = {"manpower", "leadership", "energy", "metal", "crude_oil"}
 
-    def __init__(self):
+    def __init__(self, settings: QSettings | None = None):
         super().__init__()
-        self.settings = QSettings("HOI3 Province Editor", "HOI3 Province Overlay Editor")
+        if settings is None:
+            settings = QSettings("HOI3 Province Editor", "HOI3 Province Overlay Editor")
+        self.settings = settings
         self.ui = UiText()
         self._qt_translation = QTranslator(self)
         self._text_bindings = []

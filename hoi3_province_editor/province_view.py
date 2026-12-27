@@ -1,12 +1,13 @@
 """One selection and one proxy for the fixed province column and scrolling fields."""
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QAbstractItemView, QHeaderView, QLineEdit, QStyledItemDelegate, QTableView
+from .qt import (
+    QAbstractItemView, QHeaderView, QLineEdit, QStyledItemDelegate, QTableView, Qt, Signal,
+)
 
 
 class CellDelegate(QStyledItemDelegate):
-    pendingEdit = pyqtSignal()
+    pendingEdit = Signal()
 
     def createEditor(self, parent, option, index):
         editor = super().createEditor(parent, option, index)
